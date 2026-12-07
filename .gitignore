@@ -1,0 +1,45 @@
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+
+# Python / Backend
+.venv/
+venv/
+backend/.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+*.egg-info/
+.mypy_cache/
+.ruff_cache/
+
+# Node.js / Electron / Next.js
+node_modules/
+apps/desktop/node_modules/
+apps/dashboard/node_modules/
+apps/desktop/dist/
+apps/desktop/dist-electron/
+apps/dashboard/.next/
+apps/dashboard/out/
+*.tsbuildinfo
+npm-debug.log*
+
+# JARVIS Runtime Data, SQLite DB, Browser Profile & Screenshots
+data/
+*.db
+*.sqlite
+*.sqlite3
+.jarvis_backups/
+
+# Large Local AI & Voice Models (keep models/README.md)
+models/*
+!models/README.md
+
+# OS & Editor Files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log

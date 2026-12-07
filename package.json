@@ -1,0 +1,17 @@
+{
+  "name": "jarvis-ai",
+  "version": "1.0.0",
+  "private": true,
+  "description": "JARVIS AI - Complete Local AI Voice-Controlled Desktop & Browser Automation Agent",
+  "workspaces": [
+    "apps/desktop",
+    "apps/dashboard"
+  ],
+  "scripts": {
+    "dev:dashboard": "npm --workspace=apps/dashboard run dev",
+    "build:dashboard": "npm --workspace=apps/dashboard run build",
+    "dev:desktop": "npm --workspace=apps/desktop run dev",
+    "build:desktop": "npm --workspace=apps/desktop run build",
+    "typecheck": "npm --workspace=apps/dashboard run typecheck && npm --workspace=apps/desktop run typecheck"
+  }
+}
