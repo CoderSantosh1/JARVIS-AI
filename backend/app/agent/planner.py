@@ -68,6 +68,25 @@ def rule_based_fallback_plan(db: Session, user_input: str) -> ExecutionPlan:
     lang = detect_language_hint(text)
     steps: list[PlanStepSchema] = []
 
+    # Wake-word / greeting check
+    clean_greet = re.sub(r"[^\w\s]", "", lower).strip()
+    if clean_greet in ("hey raj", "hi raj", "hello raj", "raj"):
+        return ExecutionPlan(
+            intent="wake_greeting",
+            language=lang,
+            reply="Hey Santosh! Main Raj hoon, bataiye kya karna hai?",
+            requires_tools=False,
+            steps=[],
+        )
+    if clean_greet in ("hey jarvis", "hi jarvis", "hello jarvis", "jarvis"):
+        return ExecutionPlan(
+            intent="wake_greeting",
+            language=lang,
+            reply="Hey Santosh, I am listening! How can I help?" if lang == "en" else "Ji Santosh, main sun raha hoon. Bataiye kya karna hai?",
+            requires_tools=False,
+            steps=[],
+        )
+
     # Safety block check
     if any(w in lower for w in ("password", "cookies", "credentials", "hack", "bypass captcha", "format c:")):
         return ExecutionPlan(

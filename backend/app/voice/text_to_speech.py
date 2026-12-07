@@ -1,4 +1,6 @@
+import os
 import queue
+import subprocess
 import threading
 import wave
 from pathlib import Path
@@ -111,11 +113,34 @@ class TextToSpeechService:
                 self._speaking = False
                 self._queue.task_done()
 
+    def _play_windows_sapi(self, text: str, speed: float = 1.0, volume: float = 0.9) -> None:
+        if os.name != "nt":
+            return
+        rate = max(-10, min(10, int(round((speed - 1.0) * 10))))
+        vol = max(0, min(100, int(round(volume * 100))))
+        safe_text = text.replace("'", "''")
+        ps_cmd = (
+            "Add-Type -AssemblyName System.Speech; "
+            "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+            f"$s.Rate = {rate}; $s.Volume = {vol}; "
+            f"$s.Speak('{safe_text}')"
+        )
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", ps_cmd],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=20,
+        )
+
     def _play_item(self, item: dict[str, Any]) -> None:
         text: str = item["text"]
         voice_id: str = item["voice_id"]
         speed: float = float(item.get("speed", 1.0))
         volume: float = float(item.get("volume", 0.9))
+
+        if item.get("engine") == "windows_sapi":
+            self._play_windows_sapi(text, speed=speed, volume=volume)
+            return
 
         selected_voice = voice_id
         if not self.is_voice_downloaded(selected_voice):
@@ -161,11 +186,15 @@ class TextToSpeechService:
         self._stop_flag.clear()
 
         note: Optional[str] = None
+        engine = "piper"
         chosen = voice_id
         if language == "hi" and not self.is_voice_downloaded("hi_IN-rohan-medium"):
             if self.is_voice_downloaded("en_US-lessac-medium"):
                 chosen = "en_US-lessac-medium"
                 note = "Hindi Piper voice model is not downloaded; using English voice fallback."
+            elif os.name == "nt":
+                engine = "windows_sapi"
+                note = "Piper voice models not downloaded; using Windows built-in speech fallback."
             else:
                 return {
                     "ok": False,
@@ -174,10 +203,13 @@ class TextToSpeechService:
                     "error": "Neither Hindi nor English Piper voice model is downloaded yet. Download from Settings -> Voice.",
                 }
 
-        if not self.is_voice_downloaded(chosen):
+        if engine == "piper" and not self.is_voice_downloaded(chosen):
             if self.is_voice_downloaded("en_US-lessac-medium"):
                 chosen = "en_US-lessac-medium"
                 note = f"Selected voice '{voice_id}' unavailable; using English fallback."
+            elif os.name == "nt":
+                engine = "windows_sapi"
+                note = "Piper voice model not downloaded; using Windows built-in speech fallback."
             else:
                 return {
                     "ok": False,
@@ -192,11 +224,13 @@ class TextToSpeechService:
                 "voice_id": chosen,
                 "speed": speed,
                 "volume": volume,
+                "engine": engine,
             }
         )
         return {
             "ok": True,
             "queued": True,
+            "engine": engine,
             "voice_id": chosen,
             "queue_size": self._queue.qsize(),
             "note": note,

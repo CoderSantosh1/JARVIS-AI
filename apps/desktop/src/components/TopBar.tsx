@@ -19,7 +19,7 @@ export const TopBar: React.FC<TopBarProps> = ({ health, wsConnected }) => {
     <header className="h-16 shrink-0 px-6 border-b border-[#1F2942] bg-[#0B0E17]/90 backdrop-blur flex items-center justify-between">
       <div>
         <h1 className="text-sm font-semibold text-white">
-          Welcome back, Commander
+          Welcome back, Santosh
         </h1>
         <p className="text-xs text-slate-400">
           {now.toLocaleDateString(undefined, {

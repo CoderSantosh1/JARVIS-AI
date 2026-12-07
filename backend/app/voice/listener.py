@@ -1,4 +1,7 @@
 import asyncio
+import ctypes
+import os
+import re
 import tempfile
 import threading
 import time
@@ -9,7 +12,55 @@ from typing import Any, Callable, Coroutine, Optional
 import numpy as np
 
 from app.voice.speech_to_text import stt_service
+from app.voice.text_to_speech import tts_service
 from app.voice.wake_word import wake_word_engine
+
+
+def wake_display() -> bool:
+    """Wake an idle/dimmed Windows display without bypassing lock screens or BIOS power-off."""
+    if os.name != "nt":
+        return False
+    try:
+        # ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED
+        ctypes.windll.kernel32.SetThreadExecutionState(0x00000002 | 0x00000001)
+        import pyautogui
+
+        pyautogui.press("shift")
+        return True
+    except Exception:
+        return False
+
+
+def format_wake_greeting(wake_phrase: str, user_name: str = "Santosh") -> str:
+    cleaned = re.sub(r"\s+", " ", wake_phrase.strip()).lower()
+    if "raj" in cleaned:
+        return f"Hey {user_name}"
+    if not cleaned:
+        return f"Hey {user_name}, I am listening"
+    return f"Hey {user_name}"
+
+
+def matches_wake_phrase(transcript: str, wake_phrase: str) -> tuple[bool, str]:
+    """Return (matched, trailing_command) if transcript contains the wake phrase."""
+    norm_text = re.sub(r"[^\w\s]", " ", transcript.lower()).strip()
+    norm_text = re.sub(r"\s+", " ", norm_text)
+    norm_phrase = re.sub(r"[^\w\s]", " ", wake_phrase.lower()).strip()
+    norm_phrase = re.sub(r"\s+", " ", norm_phrase)
+    if not norm_text or not norm_phrase:
+        return False, ""
+
+    if norm_phrase in norm_text:
+        after = norm_text.split(norm_phrase, 1)[1].strip()
+        return True, after
+
+    # Also match key name token (e.g. 'santosh') if user says 'santosh' or 'hey santosh'
+    tokens = [t for t in norm_phrase.split(" ") if t not in ("hey", "hi", "ok", "okay")]
+    if tokens and all(tok in norm_text for tok in tokens):
+        last_tok = tokens[-1]
+        after = norm_text.split(last_tok, 1)[1].strip()
+        return True, after
+
+    return False, ""
 
 
 class VoiceListener:
@@ -26,6 +77,8 @@ class VoiceListener:
         self._ptt_started_at = 0.0
 
         self._wake_active = False
+        self._wake_mode = "idle"
+        self._wake_phrase = "hey jarvis"
         self._wake_thread: Optional[threading.Thread] = None
         self._wake_stop_event = threading.Event()
         self._muted = False
@@ -34,6 +87,7 @@ class VoiceListener:
         self.last_transcript: Optional[str] = None
         self.last_error: Optional[str] = None
         self._command_callback: Optional[Callable[[str], Coroutine[Any, Any, Any]]] = None
+        self._wake_detected_callback: Optional[Callable[[str, str], Coroutine[Any, Any, Any]]] = None
         self._event_loop: Optional[asyncio.AbstractEventLoop] = None
         self._cached_mics: list[dict[str, Any]] = []
         self._mics_cached_at: float = 0.0
@@ -42,9 +96,11 @@ class VoiceListener:
         self,
         loop: asyncio.AbstractEventLoop,
         callback: Callable[[str], Coroutine[Any, Any, Any]],
+        wake_detected_callback: Optional[Callable[[str, str], Coroutine[Any, Any, Any]]] = None,
     ) -> None:
         self._event_loop = loop
         self._command_callback = callback
+        self._wake_detected_callback = wake_detected_callback
 
     def list_microphones(self, force_refresh: bool = False) -> list[dict[str, Any]]:
         now = time.time()
@@ -174,18 +230,68 @@ class VoiceListener:
                 pass
 
     def start_wake_word(
-        self, model_name: str = "small", device: str = "cpu", language: str = "auto"
+        self,
+        model_name: str = "small",
+        device: str = "cpu",
+        language: str = "auto",
+        wake_phrase: str = "hey jarvis",
+        tts_voice: str = "en_US-lessac-medium",
+        tts_speed: float = 1.0,
+        tts_volume: float = 0.9,
     ) -> dict[str, Any]:
         if self._wake_active:
-            return {"ok": True, "wake_word_active": True}
+            return {
+                "ok": True,
+                "wake_word_active": True,
+                "mode": self._wake_mode,
+                "wake_phrase": self._wake_phrase,
+            }
 
-        ok, err = wake_word_engine.load()
-        if not ok:
-            self.last_error = err
-            return {"ok": False, "needs_download": True, "error": err}
+        self._wake_phrase = (wake_phrase or "hey jarvis").strip().lower()
+        use_openwakeword = self._wake_phrase in ("hey jarvis", "jarvis") and wake_word_engine.are_models_downloaded()
+
+        if use_openwakeword:
+            ok, err = wake_word_engine.load()
+            if not ok:
+                self.last_error = err
+                return {"ok": False, "needs_download": True, "error": err}
+            self._wake_mode = "openwakeword"
+        else:
+            if not stt_service.is_model_downloaded(model_name):
+                msg = (
+                    f"Whisper model '{model_name}' is required for custom wake phrase '{self._wake_phrase}'. "
+                    "Download a Whisper model (e.g. 'tiny' or 'base') in Voice Control first."
+                )
+                self.last_error = msg
+                return {"ok": False, "needs_download": True, "error": msg}
+            self._wake_mode = "whisper_phrase_spotter"
 
         self._wake_stop_event.clear()
         self._wake_active = True
+        greeting = format_wake_greeting(self._wake_phrase)
+
+        def _on_wake_triggered(trailing_command: str = "") -> bool:
+            wake_display()
+            self.play_activation_chime()
+            tts_service.speak(
+                greeting,
+                voice_id=tts_voice,
+                speed=tts_speed,
+                volume=tts_volume,
+                language=language,
+            )
+            if self._wake_detected_callback and self._event_loop:
+                asyncio.run_coroutine_threadsafe(
+                    self._wake_detected_callback(self._wake_phrase, greeting),
+                    self._event_loop,
+                )
+            if trailing_command and self._command_callback and self._event_loop:
+                self.last_transcript = trailing_command
+                asyncio.run_coroutine_threadsafe(
+                    self._command_callback(trailing_command), self._event_loop
+                )
+                return False
+            return True
 
         def _loop():
             import sounddevice as sd
@@ -193,6 +299,8 @@ class VoiceListener:
             chunk_samples = 1280  # 80ms @ 16kHz
             recording_command = False
             cmd_frames: list[np.ndarray] = []
+            phrase_frames: list[np.ndarray] = []
+            phrase_started: Optional[float] = None
             silence_start: Optional[float] = None
             rec_start = 0.0
 
@@ -215,13 +323,46 @@ class VoiceListener:
                         self.current_input_level = rms
 
                         if not recording_command:
-                            detected, _score = wake_word_engine.detect_chunk(pcm)
-                            if detected:
-                                self.play_activation_chime()
-                                recording_command = True
-                                cmd_frames = []
-                                silence_start = None
-                                rec_start = time.time()
+                            if self._wake_mode == "openwakeword":
+                                detected, _score = wake_word_engine.detect_chunk(pcm)
+                                if detected:
+                                    recording_command = _on_wake_triggered()
+                                    cmd_frames = []
+                                    silence_start = None
+                                    rec_start = time.time()
+                            else:
+                                # Energy-gated speech spotter for custom wake names like "Hey Santosh"
+                                if rms >= self.silence_threshold:
+                                    if phrase_started is None:
+                                        phrase_started = time.time()
+                                    phrase_frames.append(float_chunk)
+                                elif phrase_frames:
+                                    phrase_frames.append(float_chunk)
+
+                                if phrase_frames and (
+                                    (rms < self.silence_threshold and len(phrase_frames) >= 8 and (time.time() - (phrase_started or time.time())) >= 0.8)
+                                    or (time.time() - (phrase_started or time.time())) >= 2.6
+                                ):
+                                    wav_path = self._save_wav(phrase_frames, self.sample_rate)
+                                    phrase_frames = []
+                                    phrase_started = None
+                                    try:
+                                        res = stt_service.transcribe_file(
+                                            wav_path,
+                                            model_name=model_name,
+                                            device=device,
+                                            language=language,
+                                        )
+                                        heard = (res.get("text") or "").strip()
+                                        if heard:
+                                            matched, trailing = matches_wake_phrase(heard, self._wake_phrase)
+                                            if matched:
+                                                recording_command = _on_wake_triggered(trailing)
+                                                cmd_frames = []
+                                                silence_start = None
+                                                rec_start = time.time()
+                                    finally:
+                                        Path(wav_path).unlink(missing_ok=True)
                         else:
                             cmd_frames.append(float_chunk)
                             if rms < self.silence_threshold:
@@ -260,11 +401,18 @@ class VoiceListener:
 
         self._wake_thread = threading.Thread(target=_loop, daemon=True)
         self._wake_thread.start()
-        return {"ok": True, "wake_word_active": True}
+        return {
+            "ok": True,
+            "wake_word_active": True,
+            "mode": self._wake_mode,
+            "wake_phrase": self._wake_phrase,
+            "greeting": greeting,
+        }
 
     def stop_wake_word(self) -> dict[str, Any]:
         self._wake_stop_event.set()
         self._wake_active = False
+        self._wake_mode = "idle"
         self.current_input_level = 0.0
         return {"ok": True, "wake_word_active": False}
 
@@ -272,6 +420,8 @@ class VoiceListener:
         return {
             "listening_ptt": self._ptt_active,
             "wake_word_active": self._wake_active,
+            "wake_word_mode": self._wake_mode,
+            "wake_phrase": self._wake_phrase,
             "wake_word_models_downloaded": wake_word_engine.are_models_downloaded(),
             "muted": self._muted,
             "input_level": round(self.current_input_level, 4),

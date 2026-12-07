@@ -5,11 +5,16 @@ import { jarvisApi } from '../services/api';
 export const VoicePage: React.FC = () => {
   const [status, setStatus] = useState<Record<string, any> | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
-  const [testPhrase, setTestPhrase] = useState('Hello Commander, JARVIS systems are online.');
+  const [wakePhraseInput, setWakePhraseInput] = useState('hey raj');
+  const [testPhrase, setTestPhrase] = useState('Hey Santosh, main Raj hoon.');
 
   const load = async () => {
     try {
-      setStatus(await jarvisApi.getVoiceStatus());
+      const data = await jarvisApi.getVoiceStatus();
+      setStatus(data);
+      if (data?.settings?.wake_word_phrase) {
+        setWakePhraseInput((prev) => prev || data.settings.wake_word_phrase);
+      }
     } catch {
       // ignore
     }
@@ -67,8 +72,9 @@ export const VoicePage: React.FC = () => {
             onClick={async () => {
               const res = listener.wake_word_active
                 ? await jarvisApi.stopWakeWord()
-                : await jarvisApi.startWakeWord();
+                : await jarvisApi.startWakeWord(wakePhraseInput);
               if ('error' in res && typeof res.error === 'string') setFeedback(res.error);
+              else if ('greeting' in res && res.greeting) setFeedback(`Wake Word Active (${wakePhraseInput}) -> Replies: "${res.greeting}"`);
               load();
             }}
             className={`p-3.5 rounded-xl border flex items-center justify-center gap-2 text-sm font-medium ${
@@ -78,7 +84,7 @@ export const VoicePage: React.FC = () => {
             }`}
           >
             <Radio className="h-4 w-4 text-violet-400" />
-            {listener.wake_word_active ? 'Stop Wake Word' : 'Enable "Hey Jarvis"'}
+            {listener.wake_word_active ? `Stop (${listener.wake_phrase || wakePhraseInput})` : `Enable "${wakePhraseInput}"`}
           </button>
 
           <button
@@ -94,6 +100,41 @@ export const VoicePage: React.FC = () => {
           >
             {settings.muted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4 text-emerald-400" />}
             {settings.muted ? 'Microphone Muted' : 'Mute Microphone'}
+          </button>
+        </div>
+
+        {/* Custom Wake Phrase */}
+        <div className="mb-4 p-3 rounded-xl bg-[#090B12] border border-[#1F2942] flex flex-wrap items-center gap-2 text-xs">
+          <span className="text-slate-400">Wake Phrase:</span>
+          <input
+            value={wakePhraseInput}
+            onChange={(e) => setWakePhraseInput(e.target.value)}
+            placeholder="hey raj"
+            className="flex-1 min-w-[160px] bg-[#111522] border border-[#1F2942] rounded-lg px-3 py-1.5 text-white"
+          />
+          <button
+            onClick={() => {
+              setWakePhraseInput('hey raj');
+              jarvisApi.updateVoiceSettings({ wake_word_phrase: 'hey raj' }).then(() => {
+                setFeedback('Wake phrase saved as "hey raj".');
+                load();
+              });
+            }}
+            className="px-3 py-1.5 rounded-lg bg-blue-600/20 border border-blue-500/30 text-blue-300"
+          >
+            Use &ldquo;Hey Raj&rdquo;
+          </button>
+          <button
+            onClick={() => {
+              setWakePhraseInput('hey jarvis');
+              jarvisApi.updateVoiceSettings({ wake_word_phrase: 'hey jarvis' }).then(() => {
+                setFeedback('Wake phrase saved as "hey jarvis".');
+                load();
+              });
+            }}
+            className="px-3 py-1.5 rounded-lg bg-violet-600/20 border border-violet-500/30 text-violet-300"
+          >
+            Use &ldquo;Hey Jarvis&rdquo;
           </button>
         </div>
 

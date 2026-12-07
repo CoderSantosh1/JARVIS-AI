@@ -58,7 +58,11 @@ export const jarvisApi = {
     request('/api/voice/settings', { method: 'PUT', body: JSON.stringify(payload) }),
   startPtt: () => request<{ ok: boolean; error?: string }>('/api/voice/ptt/start', { method: 'POST' }),
   stopPtt: () => request<{ ok: boolean; text?: string; error?: string; needs_download?: boolean }>('/api/voice/ptt/stop', { method: 'POST' }),
-  startWakeWord: () => request<{ ok: boolean; error?: string; needs_download?: boolean }>('/api/voice/wake-word/start', { method: 'POST' }),
+  startWakeWord: (wakePhrase?: string) =>
+    request<{ ok: boolean; error?: string; needs_download?: boolean; greeting?: string }>(
+      wakePhrase ? `/api/voice/wake-word/start?wake_phrase=${encodeURIComponent(wakePhrase)}` : '/api/voice/wake-word/start',
+      { method: 'POST' }
+    ),
   stopWakeWord: () => request<{ ok: boolean }>('/api/voice/wake-word/stop', { method: 'POST' }),
   toggleMute: (muted: boolean) => request<{ ok: boolean }>(`/api/voice/mute?muted=${muted}`, { method: 'POST' }),
   speakText: (text: string, language = 'en') =>

@@ -27,7 +27,7 @@ class User(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     username = Column(String(100), unique=True, nullable=False, default="local_user")
-    display_name = Column(String(150), nullable=False, default="Commander")
+    display_name = Column(String(150), nullable=False, default="Santosh")
     preferred_language = Column(String(20), nullable=False, default="auto")
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
@@ -182,7 +182,7 @@ class VoiceSetting(Base):
     id = Column(Integer, primary_key=True, index=True)
     microphone_device = Column(String(200), nullable=False, default="default")
     wake_word_enabled = Column(Boolean, nullable=False, default=False)
-    wake_word_phrase = Column(String(100), nullable=False, default="hey jarvis")
+    wake_word_phrase = Column(String(100), nullable=False, default="hey raj")
     stt_model = Column(String(60), nullable=False, default="small")
     stt_device = Column(String(20), nullable=False, default="cpu")
     stt_language = Column(String(20), nullable=False, default="auto")
@@ -305,7 +305,7 @@ def seed_defaults(db: Session) -> None:
     cfg = get_settings()
 
     if not db.query(User).first():
-        db.add(User(username="local_user", display_name="Commander", preferred_language="auto"))
+        db.add(User(username="local_user", display_name="Santosh", preferred_language="auto"))
 
     default_settings = [
         ("ollama_base_url", cfg.ollama_base_url, "ai"),

@@ -27,7 +27,8 @@ class Settings(BaseSettings):
 
     jarvis_whisper_model: str = "small"
     jarvis_whisper_device: str = "cpu"
-    jarvis_wake_word: str = "hey jarvis"
+    jarvis_wake_word: str = "hey raj"
+    jarvis_auto_wake_word: bool = False
     jarvis_stt_language: str = "auto"
     jarvis_tts_voice: str = "en_US-lessac-medium"
     jarvis_tts_speed: float = 1.0

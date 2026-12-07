@@ -103,15 +103,24 @@ async def stop_ptt(db: Session = Depends(get_db)):
 
 
 @router.post("/wake-word/start")
-def start_wake_word(db: Session = Depends(get_db)):
+def start_wake_word(wake_phrase: Optional[str] = None, db: Session = Depends(get_db)):
     vs = db.query(VoiceSetting).first()
+    phrase = (wake_phrase or (vs.wake_word_phrase if vs else "hey jarvis")).strip()
+    if vs and wake_phrase:
+        vs.wake_word_phrase = phrase
     res = voice_listener.start_wake_word(
         model_name=vs.stt_model if vs else "small",
         device=vs.stt_device if vs else "cpu",
         language=vs.stt_language if vs else "auto",
+        wake_phrase=phrase,
+        tts_voice=vs.tts_voice if vs else "en_US-lessac-medium",
+        tts_speed=vs.tts_speed if vs else 1.0,
+        tts_volume=vs.tts_volume if vs else 0.9,
     )
     if res.get("ok") and vs:
         vs.wake_word_enabled = True
+        db.commit()
+    elif vs and wake_phrase:
         db.commit()
     return res
 
